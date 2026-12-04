@@ -1,46 +1,163 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#F2F1EA" />
-  <meta name="description" content="تبدیل خصوصی و محلی گفتار فارسی به متن، بدون آپلود صوت یا نیاز به حساب کاربری." />
-  <meta name="color-scheme" content="light" />
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="/icon-32.png" />
-  <link rel="apple-touch-icon" href="/icon-180.png" />
-  <link rel="icon" sizes="32x32" type="image/png" href="/icon-32.png" />
-  <link rel="stylesheet" href="/styles.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F2F1EA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#241b19" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="تبدیل گفتار فارسی به متن در مرورگر، بدون ارسال فایل صوتی">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" sizes="32x32" href="/icon-32.png">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/styles.css">
   <title>آوانویس — تبدیل گفتار فارسی به متن</title>
 </head>
 <body>
-  <div class="page-orb orb-a" aria-hidden="true"></div><div class="page-orb orb-b" aria-hidden="true"></div>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9zm0 0v7h7M8 14h8m-8 3h6"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s7-3.7 7-10V5l-7-3-7 3v7c0 6.3 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h16M4 20h10"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/></symbol>
+  </svg>
+
   <div class="app-shell">
-    <header class="topbar">
-      <div class="brand"><img class="brand-mark" src="/icon-192.png" alt="" width="47" height="47" /><div><span class="brand-name">آوانویس</span><span class="brand-caption">تبدیل گفتار به متن</span></div></div>
-      <div class="header-side"><span class="privacy-pill"><span class="privacy-dot"></span> پردازش خصوصی روی دستگاه</span><button id="changeModel" class="icon-button" title="مدیریت مدل‌ها" aria-label="مدیریت مدل‌ها"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.7 2.7-.06-.06A1.7 1.7 0 0 0 15.15 19a1.7 1.7 0 0 0-1.1 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.95 19a1.7 1.7 0 0 0-1.88.34l-.06.06-2.7-2.7.06-.06A1.7 1.7 0 0 0 4.7 14.8a1.7 1.7 0 0 0-1.56-1.1H3v-4h.08A1.7 1.7 0 0 0 4.7 8.6a1.7 1.7 0 0 0-.34-1.88L4.3 6.66l2.7-2.7.06.06A1.7 1.7 0 0 0 8.95 4.4 1.7 1.7 0 0 0 10.05 3h4A1.7 1.7 0 0 0 15.15 4.4a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.7 2.7-.06.06A1.7 1.7 0 0 0 19.4 8.6a1.7 1.7 0 0 0 1.56 1.1H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z" transform="translate(0 .1) scale(.96)"/></svg></button></div>
+    <header class="topbar glass">
+      <div class="brand">
+        <span class="brand-mark"><svg class="icon"><use href="#i-wave"/></svg></span>
+        <span>آوانویس</span>
+      </div>
+      <button id="changeModel" class="button" type="button" aria-haspopup="dialog">
+        <svg class="icon"><use href="#i-sliders"/></svg> مدیریت مدل‌ها
+      </button>
     </header>
 
     <main>
-      <section class="intro"><div class="eyebrow"><span class="eyebrow-line"></span> فارسی، دقیق و بی‌دردسر</div><h1>صدایت را <span>به متن</span> تبدیل کن.</h1></section>
-
-      <section id="workspace" class="workspace" aria-label="محیط تبدیل گفتار">
-        <div class="workspace-head"><div class="workspace-heading"><span class="section-symbol">✳</span><div><h2>فضای کار تو</h2><span>هر چیزی که اینجا می‌گویی، همین‌جا می‌ماند.</span></div></div><div class="model-status" id="modelIndicator"><span class="status-led"></span><span id="modelIndicatorText">مدل آماده نیست</span></div></div>
-        <div class="tabs" role="tablist" aria-label="انتخاب روش تبدیل"><button id="liveTab" class="tab active" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8 21h8"/></svg> ضبط صدا</button><button id="fileTab" class="tab" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/><path d="M13 3v7h7M8 16h8M8 12h3"/></svg> فایل صوتی</button></div>
-        <div class="work-area">
-          <div id="liveMode" class="mode-pane"><div class="record-stage"><div class="soundscape" id="soundscape" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><button id="recordButton" class="record-button" aria-label="شروع ضبط"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></button><h3 id="recordTitle">برای شروع، روی میکروفون بزن</h3><p id="recordSubtitle">ابتدا ضبط کن؛ پس از توقف، تبدیل صدا به متن آغاز می‌شود.</p><span class="record-timer" id="recordTimer" hidden>00:00</span></div></div>
-          <div id="fileMode" class="mode-pane hidden"><label id="dropzone" class="dropzone" for="audioFile"><span class="upload-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><strong>فایل صوتی‌ات را اینجا رها کن</strong><span>یا برای انتخاب فایل کلیک کن</span><small>MP3 یا WAV • پردازش بدون آپلود</small></label><input id="audioFile" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav" hidden/><div id="selectedFile" class="file-selected hidden"><div class="file-icon">♫</div><div class="selected-file-info"><strong id="selectedFileName">—</strong><span id="selectedFileSize">—</span></div><button id="clearFile" class="icon-button" aria-label="حذف فایل">×</button></div><button id="transcribeFile" class="primary-button" disabled>تبدیل فایل به متن <span>↖</span></button></div>
+      <div class="intro">
+        <div>
+          <h1>تبدیل گفتار فارسی <span>به متن</span></h1>
+          <p>صدا ضبط کن یا فایل صوتی انتخاب کن، سپس متن را ویرایش و کپی کن.</p>
         </div>
-        <div class="divider-line"></div>
-        <div class="result-head"><div class="result-title"><span class="text-symbol">≡</span><div><h3>متن تبدیل‌شده</h3><span id="resultHint">متن خروجی اینجا نمایش داده می‌شود.</span></div></div><div class="result-actions"><button id="clearText" class="text-action" title="پاک کردن متن">پاک کردن</button><button id="copyButton" class="copy-button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>کپی متن</span></button></div></div>
-        <div class="transcript-wrap"><textarea id="transcript" lang="fa" dir="rtl" spellcheck="false" placeholder="هنوز متنی نداریم؛ با صدایت شروع کن…" aria-label="متن تبدیل‌شده"></textarea><div class="transcript-foot"><span id="wordCount">۰ واژه</span><span id="processingState"><span class="processing-dot"></span> آماده</span></div></div>
-      </section>
-      <footer class="footer"><span>آوانویس · نسخه ۰.۵ · ساخته‌شده برای زبان فارسی</span><span>بدون حساب کاربری، بدون سرور پردازش، بدون ذخیره متن</span></footer>
+        <div class="privacy glass">
+          <svg class="icon"><use href="#i-shield"/></svg>
+          <span>پردازش روی دستگاه</span>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <section class="panel glass input-panel" aria-labelledby="inputTitle">
+          <div class="panel-heading">
+            <span class="panel-icon"><svg class="icon"><use href="#i-mic"/></svg></span>
+            <h2 id="inputTitle">ورودی صدا</h2>
+          </div>
+
+          <div class="tabs glass" role="tablist" aria-label="روش ورود صدا">
+            <button id="liveTab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="liveMode">
+              <svg class="icon"><use href="#i-mic"/></svg> ضبط صدا
+            </button>
+            <button id="fileTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="fileMode" tabindex="-1">
+              <svg class="icon"><use href="#i-file"/></svg> فایل صوتی
+            </button>
+          </div>
+
+          <div class="work-area">
+            <div id="liveMode" class="mode-pane record-stage" role="tabpanel" aria-labelledby="liveTab">
+              <div class="waveform" aria-hidden="true">
+                <span style="--level: .2"></span><span style="--level: .35"></span><span style="--level: .62"></span>
+                <span style="--level: .45"></span><span style="--level: .8"></span><span style="--level: 1"></span>
+                <span style="--level: .64"></span><span style="--level: .82"></span><span style="--level: .47"></span>
+                <span style="--level: .6"></span><span style="--level: .32"></span><span style="--level: .2"></span>
+              </div>
+              <button id="recordButton" class="button primary record-button" type="button" aria-describedby="recordSubtitle">
+                <svg class="icon"><use id="recordIcon" href="#i-mic"/></svg>
+                <span id="recordLabel">شروع ضبط</span>
+              </button>
+              <p id="recordSubtitle" class="hint">تبدیل پس از توقف ضبط شروع می‌شود.</p>
+              <span id="recordTimer" class="record-timer" dir="ltr" hidden>۰۰:۰۰</span>
+            </div>
+
+            <div id="fileMode" class="mode-pane file-stage" role="tabpanel" aria-labelledby="fileTab" hidden>
+              <div id="dropzone" class="dropzone glass">
+                <svg class="icon"><use href="#i-upload"/></svg>
+                <button id="chooseFile" class="button" type="button" aria-describedby="fileFormats">انتخاب فایل صوتی</button>
+                <span id="fileFormats" class="hint"><bdi>MP3، WAV، M4A</bdi><span class="drag-hint"> · یا فایل را اینجا رها کن</span></span>
+              </div>
+              <input id="audioFile" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a" hidden>
+              <div id="selectedFile" class="file-selected glass" hidden>
+                <div><bdi id="selectedFileName"></bdi><span id="selectedFileSize" class="hint"></span></div>
+                <button id="clearFile" class="button icon-button" type="button" aria-label="برداشتن فایل انتخاب‌شده"><svg class="icon"><use href="#i-close"/></svg></button>
+              </div>
+              <button id="transcribeFile" class="button primary" type="button" disabled>تبدیل فایل به متن</button>
+            </div>
+          </div>
+
+          <p id="mobileStatus" class="mobile-status hint" aria-hidden="true" hidden></p>
+          <div id="modelIndicator" class="model-status">
+            <svg class="icon"><use href="#i-chip"/></svg>
+            <span id="modelIndicatorText">مدل آماده نیست</span>
+            <button id="setupModel" class="button compact" type="button" aria-haspopup="dialog">آماده‌سازی مدل</button>
+          </div>
+        </section>
+
+        <section class="panel glass output-panel" aria-labelledby="outputTitle">
+          <div class="panel-heading">
+            <span class="panel-icon"><svg class="icon"><use href="#i-text"/></svg></span>
+            <h2 id="outputTitle">متن تبدیل‌شده</h2>
+          </div>
+          <textarea id="transcript" class="glass" lang="fa" dir="rtl" spellcheck="false" placeholder="متن پس از تبدیل اینجا ظاهر می‌شود." aria-labelledby="outputTitle" aria-describedby="processingState"></textarea>
+          <p id="processingState" class="result-status hint" role="status">آماده برای شروع</p>
+          <div class="output-footer">
+            <span id="wordCount" class="hint">۰ واژه</span>
+            <div class="result-actions">
+              <button id="undoText" class="button quiet" type="button" hidden>بازگردانی متن</button>
+              <button id="clearText" class="button quiet" type="button" disabled>پاک کردن</button>
+              <button id="copyButton" class="button" type="button" disabled><svg class="icon"><use href="#i-copy"/></svg> کپی متن</button>
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
+
+    <footer class="footer">
+      <span>آوانویس <span aria-hidden="true">·</span> نسخهٔ <bdi>۲.۰.۰</bdi></span>
+      <span>صدا و متن به سرور ارسال نمی‌شوند.</span>
+    </footer>
   </div>
 
-  <div id="modelOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-top"><img class="modal-mark" src="/icon-192.png" width="48" height="48" alt="" /><button id="closeModal" class="icon-button" title="بستن پنجره" aria-label="بستن پنجره">×</button></div><div class="modal-title"><div class="eyebrow">مدیریت مدل‌های محلی</div><h2 id="modalTitle">تنظیمات آوانویس</h2><p>مدل‌ها را دانلود، فعال یا از حافظه مرورگر پاک کن. مدل مستقیماً از Hugging Face دریافت می‌شود.</p></div><div class="settings-section-title"><strong>مدیریت مدل‌های گفتار</strong><span>دانلود و حذف مستقل مدل‌های ذخیره‌شده</span></div><div class="model-grid" id="modelGrid"></div><div class="settings-foot"><span>آوانویس · نسخه ۰.۵</span><button id="removeAllModels" type="button" class="danger-button">پاک‌کردن همه مدل‌های دانلودشده</button></div><div id="downloadBox" class="download-box hidden"><div class="download-line"><span id="downloadMessage">در حال آماده‌سازی…</span><span id="downloadPercent">—</span></div><div class="progress-track"><div id="downloadBar" class="progress-bar"></div></div><span id="downloadFile" class="download-file"></span></div><div class="model-notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 10v6M12 7h.01" stroke-linecap="round"/></svg><span>برای بهترین عملکرد مدل‌های بزرگ به مرورگر دارای WebGPU و حافظه کافی نیاز داری. عملکرد روی آیفون به دستگاه و نسخه Safari بستگی دارد.</span></div></div></div>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="modelOverlay" class="model-dialog glass" aria-labelledby="modalTitle">
+    <div class="dialog-header">
+      <div>
+        <h2 id="modalTitle" tabindex="-1" autofocus>مدل‌های گفتار</h2>
+        <p class="hint">فایل مدل از <bdi>Hugging Face</bdi> در حافظهٔ مرورگر دانلود می‌شود.</p>
+      </div>
+      <form method="dialog">
+        <button class="button icon-button" type="submit" aria-label="بستن مدیریت مدل‌ها"><svg class="icon"><use href="#i-close"/></svg></button>
+      </form>
+    </div>
+    <div id="downloadBox" class="download-box glass" hidden>
+      <p id="downloadMessage" role="status"></p>
+      <div id="downloadProgress" class="download-progress" hidden>
+        <progress id="downloadBar" max="100" aria-label="پیشرفت دانلود فایل فعلی"></progress>
+        <span id="downloadPercent" class="hint"></span>
+      </div>
+      <bdi id="downloadFile" class="hint"></bdi>
+    </div>
+    <div id="recommendedModel"></div>
+    <details id="otherModels">
+      <summary>مدل‌های دیگر</summary>
+      <div class="model-grid" id="modelGrid"></div>
+    </details>
+    <div class="settings-foot" id="settingsFoot" hidden>
+      <button id="removeAllModels" type="button" class="button quiet danger">پاک کردن همهٔ مدل‌های دانلودشده</button>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status"></div>
   <script type="module" src="/main.js"></script>
 </body>
 </html>
