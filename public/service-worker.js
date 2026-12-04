@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'avanevis-shell-v2.1.0';
+const SHELL_CACHE = 'avanevis-shell-v2.1.1';
 const MODEL_CACHE = 'avanevis-tinyasr-58acbfdf';
 const SHELL = [
   './', './index.html', './styles.css', './AradVF.woff2', './main.js', './audio-utils.js',

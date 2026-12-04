@@ -1,8 +1,8 @@
-# Copy to .github/workflows/deploy.yml in a Node project that builds a public static site.
+# Deploy the static AvaNevis files to ArvanCloud Object Storage.
 # Set the repository variable ARVAN_SITE_URL to the HTTPS website URL.
 # Set the repository secrets ARVAN_ENDPOINT, ARVAN_BUCKET, ARVAN_ACCESS_KEY,
 # and ARVAN_SECRET_KEY. ARVAN_ENDPOINT is the HTTPS S3 API endpoint.
-# Files uploaded from dist/ receive public-read. Include only published site files.
+# Files uploaded from public/ receive public-read.
 name: Deploy to ArvanCloud
 
 on:
@@ -23,6 +23,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SITE_DIR: public
 
     steps:
       - name: Checkout repository
@@ -39,11 +41,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build project
+      - name: Check project
         run: npm run build
 
       - name: Verify build
-        run: test -s dist/index.html
+        run: |
+          test -s "$SITE_DIR/index.html"
+          test -s "$SITE_DIR/service-worker.js"
+          test -s "$SITE_DIR/models/tinyasr/en-fa.tzf.gz"
+          test -s "$SITE_DIR/models/tinyasr/silero_vad.onnx.gz"
+          test -s "$SITE_DIR/models/tinyasr/tinyasr.wasm"
 
       - name: Deploy to ArvanCloud
         shell: bash
@@ -76,12 +83,12 @@ jobs:
           aws configure set default.s3.addressing_style path
 
           # Upload existing objects again so this also repairs their ACLs.
-          aws s3 cp ./dist/ "s3://${ARVAN_BUCKET}/" \
+          aws s3 cp "$SITE_DIR/" "s3://${ARVAN_BUCKET}/" \
             --recursive \
             --acl public-read \
             --exclude "index.html" \
             --exclude "_headers" \
-            --exclude "sw.js" \
+            --exclude "service-worker.js" \
             --endpoint-url "$ARVAN_ENDPOINT"
 
           downloaded="$(mktemp)"
@@ -95,7 +102,7 @@ jobs:
               --max-time 15 --retry 3 --retry-all-errors \
               --output "$downloaded" --write-out '%{content_type}' \
               "${ARVAN_SITE_URL%/}/${url_key}")"
-            cmp "dist/${key}" "$downloaded"
+            cmp "$SITE_DIR/${key}" "$downloaded"
             case "$key:$content_type" in
               *.js:application/javascript*|*.js:text/javascript*|*.css:text/css*) ;;
               *.js:*|*.css:*)
@@ -106,22 +113,20 @@ jobs:
           }
 
           while IFS= read -r -d '' file; do
-            check_public_file "${file#dist/}"
-          done < <(find dist -type f ! -path 'dist/index.html' ! -path 'dist/sw.js' ! -path 'dist/_headers' -print0)
+            check_public_file "${file#"$SITE_DIR"/}"
+          done < <(find "$SITE_DIR" -type f ! -path "$SITE_DIR/index.html" ! -path "$SITE_DIR/service-worker.js" ! -path "$SITE_DIR/_headers" -print0)
 
-          aws s3 cp ./dist/index.html "s3://${ARVAN_BUCKET}/index.html" \
+          aws s3 cp "$SITE_DIR/index.html" "s3://${ARVAN_BUCKET}/index.html" \
             --acl public-read \
             --content-type "text/html" \
             --cache-control "no-cache, max-age=0, must-revalidate" \
             --endpoint-url "$ARVAN_ENDPOINT"
           check_public_file index.html
 
-          if [[ -f dist/sw.js ]]; then
-            aws s3 cp ./dist/sw.js "s3://${ARVAN_BUCKET}/sw.js" \
-              --acl public-read \
-              --content-type "application/javascript" \
-              --cache-control "no-cache, max-age=0, must-revalidate" \
-              --endpoint-url "$ARVAN_ENDPOINT"
+          aws s3 cp "$SITE_DIR/service-worker.js" "s3://${ARVAN_BUCKET}/service-worker.js" \
+            --acl public-read \
+            --content-type "application/javascript" \
+            --cache-control "no-cache, max-age=0, must-revalidate" \
+            --endpoint-url "$ARVAN_ENDPOINT"
 
-            check_public_file sw.js
-          fi
+          check_public_file service-worker.js
