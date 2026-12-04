@@ -1,6 +1,6 @@
 @font-face {
   font-family: Arad;
-  src: url('/AradVF.woff2') format('woff2');
+  src: url('./AradVF.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
@@ -176,13 +176,8 @@ h2 { min-inline-size: 0; font-size: 1.25rem; font-weight: 850; line-height: 1.45
   border-radius: 1rem;
   background: color-mix(in srgb, var(--accent) 34%, var(--secondary));
 }
-.recording .waveform span { background: var(--accent); animation: pulse 2.6s ease-in-out infinite alternate; }
-.recording .waveform span:nth-child(even) { animation-delay: -.9s; }
-@keyframes pulse { from { transform: scaleY(.56); } to { transform: scaleY(1); } }
 .record-button { min-block-size: 3.6rem; min-inline-size: min(100%, 11rem); border-radius: 1.2rem; font-size: 1.0625rem; }
 .record-button .icon { inline-size: 1.6rem; block-size: 1.6rem; }
-.recording .record-button { background: var(--ink); color: var(--paper); }
-.recording .record-button:hover:not(:disabled) { background: var(--muted); }
 .record-timer { position: absolute; inset-block-end: 0; font-weight: 800; color: var(--strong-accent); font-variant-numeric: tabular-nums; }
 .hint { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
 
@@ -238,20 +233,7 @@ h2 { min-inline-size: 0; font-size: 1.25rem; font-weight: 850; line-height: 1.45
 body:has(.model-dialog[open]) { overflow: hidden; }
 .dialog-header { display: flex; justify-content: space-between; align-items: flex-start; gap: .65rem; margin-block-end: 1rem; }
 .dialog-header p { margin-block-start: .3rem; }
-.model-grid { display: grid; gap: .6rem; }
-.model-card { display: grid; gap: .35rem; padding: .9rem; border-radius: 1.15rem; }
-.model-card.is-active { border-color: var(--strong-accent); }
-.model-card h3 { font-size: 1rem; overflow-wrap: anywhere; }
-.model-card-top, .model-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
-.model-action-row { margin-block-start: .3rem; }
-.tag { color: var(--strong-accent); background: var(--paper); border-radius: .6rem; padding: .1rem .45rem; font-size: .8125rem; font-weight: 750; }
-.model-state { font-weight: 700; }
-details { margin-block-start: .6rem; }
-summary { cursor: pointer; min-block-size: 44px; padding: .6rem 0; font-weight: 750; }
-.settings-foot { margin-block-start: .75rem; border-block-start: 1px solid var(--edge); padding-block-start: .5rem; }
-.danger { color: var(--strong-accent); }
-.download-box { padding: .8rem; border-radius: 1rem; margin-block-end: .7rem; }
-.download-progress { display: flex; align-items: center; gap: .75rem; }
+progress { display: flex; align-items: center; gap: .75rem; }
 progress { accent-color: var(--strong-accent); inline-size: min(100%, 21rem); }
 .toast {
   position: fixed;
@@ -313,4 +295,98 @@ progress { accent-color: var(--strong-accent); inline-size: min(100%, 21rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* A refracting control layer and a thicker, readable material on content. */
+:root {
+  --glass-rim: rgb(255 255 255 / 62%);
+  --glass-depth: rgb(115 63 45 / 15%);
+}
+.topbar, .panel, .model-dialog, .settings-section, .rewrite-panel {
+  box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-depth), 0 12px 30px var(--shadow);
+}
+.button:not(.quiet), .tabs, .privacy {
+  background-image: linear-gradient(160deg, var(--glass-rim), transparent 45%, var(--glass-depth));
+  box-shadow: inset 0 1px 1px var(--glass-rim), inset 0 -1px 1px var(--glass-depth);
+}
+.button.primary:not(.quiet) {
+  background-image: linear-gradient(160deg, rgb(255 255 255 / 34%), transparent 50%, var(--glass-depth));
+}
+@supports (backdrop-filter: url("#glass-lens")) {
+  .glass-optics .topbar, .glass-optics .privacy, .glass-optics .tabs {
+    backdrop-filter: blur(9px) saturate(1.25) url("#glass-lens");
+  }
+  .glass-optics .topbar .button, .glass-optics .record-button {
+    backdrop-filter: blur(5px) url("#glass-lens");
+  }
+}
+.settings-section, .rewrite-panel {
+  display: grid;
+  gap: .55rem;
+  border-radius: 1.05rem;
+  padding: .8rem;
+}
+.settings-section + .settings-section { margin-block-start: .8rem; }
+.settings-section h3, .rewrite-panel h3 { font-size: 1rem; }
+.settings-section a { color: var(--strong-accent); }
+.settings-section > .button { justify-self: start; }
+.settings-section input, #suggestedText {
+  display: block;
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 44px;
+  border-radius: .75rem;
+  color: var(--ink);
+  font: inherit;
+  padding: .55rem .65rem;
+}
+#suggestedText { margin-block: .4rem .65rem; resize: vertical; }
+.rewrite-panel { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-depth); }
+.rewrite-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.rewrite-actions > label { font-size: .875rem; }
+.rewrite-actions select { max-inline-size: 100%; appearance: auto; }
+.record-stage { isolation: isolate; }
+.recording .waveform span {
+  background: var(--accent);
+  transform: scaleY(var(--signal, .25));
+  transition: transform 160ms ease-out;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.recording .record-button {
+  position: relative;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 15%, transparent), 0 0 0 12px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --glass-rim: rgb(247 221 208 / 22%); --glass-depth: rgb(12 5 3 / 27%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recording .waveform span { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .button:not(.quiet), .button.primary:not(.quiet), .tabs, .privacy { background-image: none; }
+}
+.clipboard-buffer { position: fixed; inset-block-start: 0; opacity: 0; pointer-events: none; }
+
+.panel, .model-dialog {
+  background-image:
+    radial-gradient(ellipse at 16% 0%, var(--glass-rim), transparent 36%),
+    linear-gradient(135deg, transparent 62%, var(--glass-depth));
+}
+@supports (backdrop-filter: url("#glass-lens")) {
+  .glass-optics .panel, .glass-optics .rewrite-panel {
+    backdrop-filter: blur(12px) saturate(1.22) url("#glass-lens");
+  }
+}
+.recording .record-button.button.primary {
+  color: var(--paper);
+  background-color: var(--ink);
+  background-image: linear-gradient(170deg, rgb(255 255 255 / 14%), transparent 58%);
+}
+@media (prefers-color-scheme: dark) {
+  .recording .record-button.button.primary {
+    background-image: linear-gradient(170deg, rgb(0 0 0 / 19%), transparent 58%);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .panel, .model-dialog, .recording .record-button.button.primary { background-image: none; }
 }

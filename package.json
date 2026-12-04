@@ -1,17 +1,12 @@
 {
   "name": "avanevis",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "آوانویس — تبدیل محلی گفتار فارسی به متن",
   "scripts": {
     "dev": "python3 -m http.server 4173 --directory public",
-    "check": "node --check public/main.js && node --check public/model-startup.js && node --check public/model-cache.js && node --check public/inference.worker.js && node --check public/audio.worklet.js && node --check public/transcription-quality.js && node --check public/service-worker.js && node --test tests/*.test.mjs",
-    "deploy": "npx wrangler deploy",
-    "preview": "npx wrangler dev --local",
+    "check": "node --check public/main.js && node --check public/inference.worker.js && node --check public/rewrite.js && node --check public/glass.js && node --check public/audio.worklet.js && node --check public/service-worker.js && node --test tests/*.test.mjs",
     "build": "npm run check"
-  },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
   }
 }

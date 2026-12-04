@@ -1,42 +1,23 @@
 # Avanevis (آوانویس)
 
-**Persian speech to text, right in your browser.**
+Avanevis 2.1.0 transcribes Persian speech on-device. Record audio and stop, or choose an MP3, WAV or M4A file. You can edit and copy the transcript in the browser.
 
-Avanevis is a simple, privacy-focused web app that turns spoken Persian into editable, copyable text. It works on phones and computers without an account or a transcription server.
+## Local transcription
 
-## Features
+The app uses the original TinyASR `en-fa` weights from commit [58acbfdf](https://github.com/dkaraush/tinyasr/tree/58acbfdfd73e31523f4d9ec80b9aae3c0e582f49). The WASM decoder uses only `fa`. Silero VAD finds speech regions in the finished recording.
 
-- **Record and transcribe:** Record your voice, tap **Stop**, and wait for the transcription. Recording is not transcribed live.
-- **Transcribe a file:** Choose an MP3, WAV or M4A file and get the Persian text.
-- **Copy your text:** Review or edit the result, then copy it with one tap.
-- **Choose your model:** Download a model when you first use the app. Later, open **Manage models** to switch models, download another, or delete downloaded models.
+The repository includes the gzip-compressed model (30,111,631 bytes, 34,619,127 bytes uncompressed), VAD and the WASM binary. They are served from the same origin as the app. After the first model load finishes, the interface and model can be reused offline while browser storage remains available.
 
-## Using Avanevis
+TinyASR and its models are GPL-3.0-or-later. The [license](public/models/tinyasr/LICENSE.txt) and [corresponding engine source archive](public/models/tinyasr/tinyasr-source.tar.gz) are included. See the [upstream model attribution](https://github.com/dkaraush/tinyasr/blob/58acbfdfd73e31523f4d9ec80b9aae3c0e582f49/README.md#license). Review GPL obligations for the combined distribution before publishing it.
 
-1. Open the app in your browser.
-2. If no usable model is stored, open **Manage models** and download the recommended model or select a different one. The first download requires an internet connection and enough free space.
-3. Select **Record** to capture your voice, then **Stop** to start transcription; or select an **MP3/WAV/M4A file**.
-4. Copy the resulting text.
+## Optional rewriting
 
-On later visits, Avanevis tries to reuse your downloaded model. You can manage models at any time in **Manage models**.
+In **تنظیمات**, enter an OpenAI-compatible Chat Completions base URL such as `https://provider.example/v1`, the model name and its API key if required. The provider must allow browser requests to that endpoint via CORS, including an `Authorization` header when used. The browser calls the provider directly. A base URL and a full `/chat/completions` URL are supported. URL and model are stored in the browser; the key is kept in memory for the current page.
 
-## On iPhone and Android
+Select the tone and choose **بازنویسی با AI** to send the current transcript. The suggestion is shown separately and can be accepted, dismissed, or reverted after applying. Audio never goes to the API. Use **کپی پرامپت** to use the same instructions and text with a tool of your choice.
 
-Open Avanevis in a supported mobile browser. On iPhone, you can use Safari’s **Share → Add to Home Screen** to launch it like an app. Allow microphone access if you want to record speech.
+## Static hosting
 
-Model files are stored in the browser’s own storage—not in a folder you have to choose. Your phone may remove them if storage is low or site data is cleared, in which case you’ll need to download a model again. Larger models may be slow or fail to load on memory-limited devices; performance depends on your phone and browser.
+Serve the contents of `public/` over HTTPS with `index.html` as the directory index. Preserve relative paths, including `models/tinyasr/`. Serve the WASM file as `application/wasm`, the `.js` files as JavaScript, and the stored `.gz` model files as `application/gzip` without a `Content-Encoding: gzip` header. Use an HTTPS domain with service worker support for offline operation and microphone permissions.
 
-## Privacy and connectivity
-
-Speech recognition runs **on your device**. The app does not intentionally upload your recordings or transcripts or keep a saved history. Downloaded models are stored locally; your current audio and text are only kept for the active session.
-
-Models are downloaded from public **Hugging Face** repositories without requiring a sign-in. Internet access is needed for the initial download and may be needed for uncached app components. After the selected model finishes loading, the app can reuse the cached model, engine, and interface offline, subject to browser storage and compatibility.
-
-## Important notes
-
-- **Language:** Persian (Farsi).
-- **Models:** Includes a Persian-tuned Whisper Base option alongside larger Whisper models. The app recommends the Persian Base on mobile and lower-capability devices, and a larger model on suitable desktops. It remembers your selection whenever the model remains available.
-- **Compatibility:** Designed for desktop and mobile browsers; large-model performance and reliability, particularly on iPhone Safari, are not guaranteed.
-- **Storage:** Removing a downloaded model in Settings frees its cached model files; it does not delete anything from your phone outside the app’s browser storage.
-
-**Current version: 2.0.0**
+For local testing, run `npm run dev` and open `http://localhost:4173`. Run `npm run check` for syntax and unit tests.

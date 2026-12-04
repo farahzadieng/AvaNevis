@@ -1,18 +1,18 @@
-import { MODELS, getModel } from './model-registry.js';
-import { chooseStartupModel, modelPreference } from './model-startup.js';
-import { markInstalled, removeModels, reconcileInstalled, inspectCachedWeights } from './model-cache.js';
-import { resampleLinear, audioToMono, splitIntoChunks, recordingToChunks, formatTime } from './audio-utils.js';
+import { resampleAudio, audioToMono, mergeAudio, formatTime } from './audio-utils.js';
+import { buildPrompt, chatEndpoint, requestRewrite } from './rewrite.js';
 
 const $ = id => document.getElementById(id);
-const dialog = $('modelOverlay');
+const dialog = $('settingsDialog');
 const tabs = [$('liveTab'), $('fileTab')];
 const number = new Intl.NumberFormat('fa-IR');
-const modelKey = 'avanevis-last-model';
+const apiStorageKey = 'avanevis-rewrite-connection';
+let apiConfig = readApiConfig();
+let rewriteRequest;
+let proposal;
 const supportedAudio = /\.(mp3|wav|m4a)$/i;
 const fileSize = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
 const state = {
-  worker: null, modelId: null, loadingId: null, modelTimer: null, removing: false,
-  modelOrder: modelPreference(), installed: {}, starting: true, modelOpener: null,
+  worker: null, modelReady: false, modelLoad: null, settingsOpener: null,
   mode: 'live', phase: 'idle', selectedFile: null, capture: null,
   conversion: null, jobId: 0, previousText: null
 };
@@ -31,7 +31,7 @@ function registerOfflineCache() {
     };
     const timeout = setTimeout(finish, 3000);
     serviceWorker.addEventListener('controllerchange', finish);
-    serviceWorker.register('/service-worker.js').catch(error => {
+    serviceWorker.register(new URL('./service-worker.js', import.meta.url)).catch(error => {
       console.warn('Offline cache unavailable', error);
       finish();
     });
@@ -58,22 +58,21 @@ function setStatus(message, tone = '') {
 }
 
 function updateControls() {
-  const { phase, mode, starting, loadingId, modelId, removing } = state;
+  const { phase, mode, modelReady, modelLoad } = state;
   const busy = phase !== 'idle';
-  const modelBusy = starting || Boolean(loadingId) || removing;
-  $('recordButton').disabled = modelBusy || (busy && phase !== 'recording');
+  $('recordButton').disabled = busy && phase !== 'recording';
   $('recordLabel').textContent = phase === 'recording' ? 'توقف ضبط' : 'شروع ضبط';
   $('recordIcon').setAttribute('href', phase === 'recording' ? '#i-stop' : '#i-mic');
   $('liveMode').classList.toggle('recording', phase === 'recording');
-  $('transcribeFile').disabled = !state.selectedFile || busy || modelBusy;
+  $('transcribeFile').disabled = !state.selectedFile || busy;
   $('chooseFile').disabled = busy;
   $('clearFile').disabled = busy;
-  $('modelIndicatorText').dir = modelId && !loadingId ? 'ltr' : 'rtl';
-  $('modelIndicatorText').textContent = loadingId
-    ? 'در حال آماده‌سازی مدل…'
-    : modelId ? getModel(modelId).name : starting ? 'در حال بررسی مدل‌های ذخیره‌شده…' : 'مدل آماده نیست';
-  $('setupModel').hidden = Boolean(modelId) || starting;
-  $('setupModel').textContent = loadingId ? 'وضعیت دانلود' : 'آماده‌سازی مدل';
+  $('modelIndicatorText').textContent = modelReady
+    ? 'مدل فارسی TinyASR آماده است'
+    : modelLoad ? 'در حال آماده‌سازی مدل فارسی…' : 'مدل فارسی TinyASR';
+  $('setupModel').hidden = modelReady;
+  $('setupModel').disabled = Boolean(modelLoad);
+  $('prepareLocalModel').disabled = Boolean(modelReady || modelLoad);
   for (const tab of tabs) {
     const selected = tab.id === `${mode}Tab`;
     tab.setAttribute('aria-selected', String(selected));
@@ -81,6 +80,7 @@ function updateControls() {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  updateRewriteControls();
 }
 
 function setPhase(phase, message) {
@@ -116,6 +116,7 @@ function updateWordCount() {
   $('copyButton').disabled = !words;
   $('clearText').disabled = !text;
   $('undoText').hidden = state.previousText === null;
+  updateRewriteControls();
 }
 
 function setText(value) {
@@ -123,20 +124,18 @@ function setText(value) {
   updateWordCount();
 }
 
-function showModels(opener) {
+function showSettings(opener) {
   if (dialog.open) return;
-  if (state.phase !== 'idle') {
-    notify('پس از پایان ضبط یا تبدیل، می‌توانی مدل‌ها را مدیریت کنی.');
-    return;
-  }
-  state.modelOpener = opener;
-  renderModels();
+  state.settingsOpener = opener;
+  $('apiURL').value = apiConfig.baseURL;
+  $('apiKey').value = apiConfig.apiKey;
+  $('apiModel').value = apiConfig.model;
   dialog.showModal();
 }
 
 function trapDialogFocus(event) {
   if (event.key !== 'Tab') return;
-  const controls = [...dialog.querySelectorAll('button:enabled, summary')]
+  const controls = [...dialog.querySelectorAll('button:enabled, input, a[href]')]
     .filter(control => control.getClientRects().length);
   const first = controls[0];
   const last = controls.at(-1);
@@ -150,246 +149,143 @@ function trapDialogFocus(event) {
   }
 }
 
-function renderModel(model, recommended) {
-  const active = state.modelId === model.id && !state.loadingId;
-  const saved = Boolean(state.installed[model.id]);
-  const working = state.phase !== 'idle' || state.loadingId || state.starting || state.removing;
-  const action = active ? '' : `<button type="button" class="button ${recommended ? 'primary' : ''}" data-model="${model.id}" ${working ? 'disabled' : ''}>${saved ? 'فعال کردن مدل' : 'دانلود و فعال‌سازی'}</button>`;
-  const remove = saved
-    ? `<button type="button" class="button quiet danger" data-delete="${model.id}" aria-label="حذف ${model.name}" ${working ? 'disabled' : ''}>حذف مدل</button>`
-    : '';
-  const status = active ? 'فعال' : saved ? 'دانلودشده' : '';
-  return `<article class="model-card glass ${active ? 'is-active' : ''}">
-    <div class="model-card-top"><h3><bdi>${model.name}</bdi></h3>${recommended ? '<span class="tag">پیشنهاد برای دستگاهت</span>' : ''}</div>
-    <p class="hint">${model.description}</p>
-    <p class="hint">${model.size}${status ? ` · <span class="model-state">${status}</span>` : ''}</p>
-    ${action || remove ? `<div class="model-action-row">${action}${remove}</div>` : ''}
-  </article>`;
+function setModelStatus(text, progress = null) {
+  const status = $('modelSettingsStatus');
+  if (status.textContent !== text) status.textContent = text;
+  const bar = $('downloadBar');
+  bar.hidden = progress === null;
+  if (Number.isFinite(progress)) bar.value = progress;
+  else bar.removeAttribute('value');
 }
 
-function renderModels() {
-  const focused = document.activeElement;
-  const selector = focused?.dataset.model ? `[data-model="${focused.dataset.model}"]`
-    : focused?.dataset.delete ? `[data-delete="${focused.dataset.delete}"]` : null;
-  const [recommended, ...other] = state.modelOrder;
-  $('recommendedModel').innerHTML = renderModel(getModel(recommended), true);
-  $('modelGrid').innerHTML = other.map(id => renderModel(getModel(id), false)).join('');
-  $('settingsFoot').hidden = !Object.keys(state.installed).length;
-  $('removeAllModels').disabled = Boolean(state.loadingId || state.removing || state.phase !== 'idle');
-  if (dialog.open && selector) (dialog.querySelector(`${selector}:enabled`) || $('modalTitle')).focus();
-}
-
-function showDownload(message, showProgress = false) {
-  $('downloadBox').hidden = false;
-  $('downloadMessage').textContent = message;
-  $('downloadProgress').hidden = !showProgress;
-  $('downloadBar').removeAttribute('value');
-  $('downloadPercent').textContent = '';
-  $('downloadFile').textContent = '';
-}
-
-function createWorker() {
-  if (state.worker) return;
-  const worker = new Worker('/inference.worker.js', { type: 'module' });
-  worker.addEventListener('message', onWorkerMessage);
-  worker.addEventListener('error', error => {
-    if (state.worker !== worker) return;
-    worker.terminate();
+function finishModelLoad(error) {
+  const pending = state.modelLoad;
+  if (!pending) return;
+  state.modelLoad = null;
+  state.modelReady = !error;
+  const message = error ? 'آماده‌سازی مدل فارسی انجام نشد. اتصال، فضای مرورگر یا پشتیبانی WebAssembly را بررسی کن.'
+    : 'مدل فارسی آماده است.';
+  if (error) {
+    console.warn(error);
+    state.worker?.terminate();
     state.worker = null;
-    state.modelId = null;
-    if (state.loadingId) {
-      finishModelLoad(null, 'راه‌اندازی موتور ممکن نشد. اتصال و پشتیبانی مرورگر را بررسی کن.');
-    } else if (state.conversion) {
-      state.conversion.failures++;
-      state.conversion.parts.length = 0;
-      finishConversion();
-    } else {
-      setStatus('موتور آماده نیست. مدل را دوباره فعال کن.', 'error');
-    }
-    updateControls();
-    renderModels();
-    console.error(error);
-  });
-  state.worker = worker;
+  }
+  setModelStatus(message);
+  if (state.phase === 'idle') setStatus(message, error ? 'error' : '');
+  updateControls();
+  pending.resolve(!error);
 }
 
-async function loadModel(id) {
-  if (state.loadingId || state.removing || state.phase !== 'idle') return;
-  state.loadingId = id;
-  showDownload(state.installed[id] ? 'در حال آماده‌سازی مدل ذخیره‌شده…' : 'در حال آماده‌سازی دانلود مدل…');
-  setStatus('در حال آماده‌سازی مدل…');
+async function prepareModel() {
+  if (state.modelReady) return true;
+  if (state.modelLoad) return state.modelLoad.promise;
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  state.modelLoad = { promise, resolve };
+  setModelStatus('در حال دریافت مدل فارسی…', NaN);
   updateControls();
-  renderModels();
   await offlineReady;
   try {
-    createWorker();
-    state.modelTimer = setTimeout(() => {
-      $('downloadMessage').textContent = 'آماده‌سازی مدل بیشتر از معمول طول کشیده است.';
-    }, 180000);
-    state.worker.postMessage({ type: 'load', modelId: id, preferredDevice: navigator.gpu ? 'webgpu' : 'wasm' });
+    const worker = new Worker(new URL('./inference.worker.js', import.meta.url), { type: 'module' });
+    state.worker = worker;
+    worker.onmessage = ({ data }) => onWorkerMessage(data);
+    worker.onerror = ({ message }) => {
+      if (state.modelLoad) finishModelLoad(message || 'Worker error');
+      else {
+        worker.terminate();
+        state.worker = null;
+        state.modelReady = false;
+        setModelStatus('موتور آماده نیست. دوباره تلاش کن.');
+        if (state.conversion) finishConversion('error');
+        else updateControls();
+      }
+    };
+    worker.postMessage({ type: 'load' });
   } catch (error) {
-    console.error(error);
-    finishModelLoad(null, 'راه‌اندازی موتور ممکن نشد. سازگاری مرورگر را بررسی کن.');
+    finishModelLoad(error);
   }
+  return promise;
 }
 
-function finishModelLoad(id, message) {
-  clearTimeout(state.modelTimer);
-  state.loadingId = null;
-  state.modelId = id;
-  if (id) {
-    localStorage.setItem(modelKey, id);
-    const message = 'مدل آماده است. می‌توانی ضبط یا تبدیل را شروع کنی.';
-    if (dialog.open) showDownload(message);
-    else $('downloadBox').hidden = true;
-    setStatus(message);
-    inspectCachedWeights(getModel(id)).then(audit => {
-      if (!audit.complete || state.modelId !== id) return;
-      markInstalled(id);
-      state.installed[id] = true;
-      renderModels();
-    }).catch(console.warn);
-  } else {
-    showDownload(message);
-    setStatus('مدل آماده نشد. از «آماده‌سازی مدل» دوباره تلاش کن.', 'error');
-    if (dialog.open) $('downloadMessage').scrollIntoView({ block: 'nearest' });
-  }
-  updateControls();
-  renderModels();
-}
-
-function onWorkerMessage({ data }) {
+function onWorkerMessage(data) {
   switch (data.type) {
-    case 'status':
-      showDownload(data.text, data.phase === 'download');
-      break;
-    case 'device':
-      if (data.device === 'wasm' && ['large', 'turbo-fp16'].includes(state.loadingId)) {
-        $('downloadMessage').textContent = 'این مدل روی پردازنده اجرا می‌شود و ممکن است کند باشد.';
-      }
-      break;
-    case 'progress': {
-      if (data.status === 'done') {
-        showDownload('در حال آماده‌سازی مدل؛ ممکن است فایل‌های دیگری هم دانلود شوند…');
-        break;
-      }
-      if (data.status !== 'progress' && !data.total) break;
-      if ($('downloadProgress').hidden) $('downloadMessage').textContent = 'در حال دانلود فایل‌های مدل…';
-      $('downloadProgress').hidden = false;
-      $('downloadFile').textContent = data.file ? `فایل فعلی: ${data.file}` : '';
-      const progress = data.total ? data.loaded / data.total * 100 : data.progress;
-      if (Number.isFinite(progress)) {
-        $('downloadBar').value = progress;
-        $('downloadPercent').textContent = `${number.format(Math.round(progress))}٪`;
-      } else {
-        $('downloadBar').removeAttribute('value');
-        $('downloadPercent').textContent = '';
-      }
+    case 'download': {
+      const percentage = data.total ? Math.min(100, data.received * 100 / data.total) : NaN;
+      setModelStatus('در حال دریافت مدل فارسی…', percentage);
       break;
     }
+    case 'initializing':
+      setModelStatus('در حال راه‌اندازی موتور محلی…', NaN);
+      break;
     case 'ready':
-      finishModelLoad(data.modelId);
+      finishModelLoad();
       break;
     case 'error':
-      console.error(data.message);
-      finishModelLoad(null, 'بارگذاری مدل انجام نشد. اتصال یا فضای آزاد را بررسی کن، یا مدل سبک‌تری انتخاب کن.');
+      finishModelLoad(data.message || 'TinyASR initialization failed');
+      break;
+    case 'progress':
+      if (state.conversion?.id === data.id) {
+        const percent = Math.floor(Math.max(0, Math.min(1, data.fraction)) * 100);
+        if (percent > state.conversion.percent) {
+          state.conversion.percent = percent;
+          setStatus(`در حال تبدیل گفتار… ${number.format(percent)}٪`);
+        }
+      }
       break;
     case 'result':
     case 'job-error':
-      receiveSegment(data);
+      if (state.conversion?.id === data.id) finishConversion(data.type, data.text);
       break;
   }
 }
 
-async function deleteModels(ids) {
-  if (state.loadingId || state.removing || state.phase !== 'idle') return;
-  const all = ids.length === MODELS.length;
-  const label = all ? 'همهٔ مدل‌های دانلودشده' : `مدل ${getModel(ids[0]).name}`;
-  if (!confirm(`${label} از حافظهٔ مرورگر پاک شود؟ برای استفادهٔ دوباره باید آن را دانلود کنی.`)) return;
-  state.removing = true;
-  const activeRemoved = ids.includes(state.modelId);
-  if (activeRemoved) {
-    state.worker?.terminate();
-    state.worker = null;
-    state.modelId = null;
-  }
-  updateControls();
-  renderModels();
-  try {
-    await removeModels(ids);
-    if (ids.includes(localStorage.getItem(modelKey))) localStorage.removeItem(modelKey);
-    state.installed = (await reconcileInstalled()).installed;
-    showDownload('مدل از حافظهٔ مرورگر پاک شد.');
-  } catch (error) {
-    console.error(error);
-    showDownload('پاک کردن مدل کامل نشد. دوباره تلاش کن.');
-  } finally {
-    state.removing = false;
-    updateControls();
-    renderModels();
-  }
-  if (activeRemoved) {
-    const replacement = chooseStartupModel(state.installed, localStorage.getItem(modelKey), state.modelOrder);
-    if (replacement) loadModel(replacement);
-    else setStatus('برای تبدیل صدا، یک مدل آماده کن.');
-  }
-}
-
-function startConversion(parts, replaceText) {
-  if (!parts.length) {
+function startConversion(samples, replaceText) {
+  if (!samples.length) {
     setPhase('idle');
     setStatus('صدایی برای تبدیل پیدا نشد.', 'error');
     return;
   }
-  state.conversion = { parts, total: parts.length, complete: 0, failures: 0, hasText: false, replaceText, currentId: null };
-  state.phase = 'converting';
-  sendSegment();
+  const id = ++state.jobId;
+  state.conversion = { id, replaceText, percent: 0 };
+  setPhase('converting', 'در حال تبدیل گفتار…');
+  state.worker.postMessage({ type: 'transcribe', id, audio: samples.buffer }, [samples.buffer]);
 }
 
-function sendSegment() {
-  const job = state.conversion;
-  if (job.complete >= job.parts.length) {
-    finishConversion();
-    return;
-  }
-  const audio = job.parts[job.complete];
-  job.parts[job.complete] = null;
-  job.currentId = ++state.jobId;
-  setPhase('converting', `در حال تبدیل بخش ${number.format(job.complete + 1)} از ${number.format(job.total)}…`);
-  state.worker.postMessage({ type: 'transcribe', id: job.currentId, audio: audio.buffer }, [audio.buffer]);
-}
-
-function receiveSegment(data) {
-  const job = state.conversion;
-  if (!job || data.id !== job.currentId) return;
-  if (data.type === 'job-error') {
-    job.failures++;
-    console.warn(data.message);
-  } else if (data.text?.trim()) {
-    const current = $('transcript').value;
-    if (!job.hasText && job.replaceText && current) state.previousText = current;
-    const head = job.hasText || !job.replaceText ? current.trim() : '';
-    setText([head, data.text.trim()].filter(Boolean).join(' '));
-    job.hasText = true;
-  }
-  job.complete++;
-  sendSegment();
-}
-
-function finishConversion() {
-  const { hasText, failures } = state.conversion;
+function finishConversion(type, text) {
+  const replace = state.conversion.replaceText;
   state.conversion = null;
   setPhase('idle');
-  if (failures) {
-    const message = hasText ? 'بخشی از گفتار تبدیل شد. یک یا چند بخش با خطا مواجه شد.'
-      : 'تبدیل انجام نشد. صدای واضح‌تر یا مدل دیگری را امتحان کن.';
-    setStatus(message, 'error');
-  } else if (!hasText) {
+  if (type !== 'result') {
+    setStatus('تبدیل انجام نشد. دوباره تلاش کن یا فایل صوتی دیگری را امتحان کن.', 'error');
+  } else if (!text?.trim()) {
     setStatus('گفتاری در این صدا تشخیص داده نشد.', 'error');
   } else {
-    setStatus('تبدیل انجام شد. متن را می‌توانی ویرایش یا کپی کنی.');
+    const current = $('transcript').value;
+    if (replace && current) state.previousText = current;
+    setText([replace ? '' : current.trim(), text.trim()].filter(Boolean).join(' '));
+    setStatus('تبدیل انجام شد. می‌توانی متن را ویرایش، کپی یا بازنویسی کنی.');
   }
 }
+
+function updateRecordingWave(capture, frame) {
+  if (!capture.animate) return;
+  for (let i = 0; i < frame.length; i += 8) {
+    capture.energy += frame[i] ** 2;
+    capture.samples++;
+  }
+  const now = performance.now();
+  if (now - capture.lastMeter < 65) return;
+  const level = Math.min(1, .21 + Math.sqrt(capture.energy / capture.samples) * 6);
+  capture.lastMeter = now;
+  capture.energy = 0;
+  capture.samples = 0;
+  capture.level += (level - capture.level) * .42;
+  capture.bars.forEach((bar, i) => {
+    const distance = Math.abs(i - (capture.bars.length - 1) / 2);
+    bar.style.setProperty('--signal', Math.max(.2, capture.level - distance * .07));
+  });
+}
+
 
 async function releaseCapture(capture) {
   capture.stream?.getTracks().forEach(track => track.stop());
@@ -397,28 +293,31 @@ async function releaseCapture(capture) {
 }
 
 async function beginRecording() {
-  if (!state.modelId) {
-    showModels($('recordButton'));
-    return;
-  }
   if (!navigator.mediaDevices?.getUserMedia) {
     setStatus('میکروفون در این مرورگر یا نشانی در دسترس نیست. فایل صوتی انتخاب کن.', 'error');
     return;
   }
   setPhase('permission', 'در انتظار اجازهٔ دسترسی به میکروفون…');
-  const capture = { stream: null, context: null, frames: [], timer: null };
+  const capture = {
+    stream: null, context: null, frames: [], timer: null, level: .2, energy: 0, samples: 0, lastMeter: 0,
+    animate: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    bars: [...$('liveMode').querySelectorAll('.waveform span')]
+  };
   try {
     capture.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
     const Audio = window.AudioContext || window.webkitAudioContext;
     capture.context = new Audio();
     await capture.context.resume();
-    await capture.context.audioWorklet.addModule('/audio.worklet.js');
+    await capture.context.audioWorklet.addModule(new URL('./audio.worklet.js', import.meta.url));
     const source = capture.context.createMediaStreamSource(capture.stream);
     const processor = new AudioWorkletNode(capture.context, 'pcm-stream-processor');
     const mute = capture.context.createGain();
     mute.gain.value = 0;
     source.connect(processor).connect(mute).connect(capture.context.destination);
-    processor.port.onmessage = ({ data }) => capture.frames.push(data);
+    processor.port.onmessage = ({ data }) => {
+      capture.frames.push(data);
+      updateRecordingWave(capture, data);
+    };
     capture.processor = processor;
     state.capture = capture;
     const startedAt = performance.now();
@@ -454,7 +353,9 @@ async function stopRecording() {
     capture.processor.port.onmessage = null;
     const rate = capture.context.sampleRate;
     await releaseCapture(capture);
-    startConversion(recordingToChunks(capture.frames, rate), true);
+    const samples = resampleAudio(mergeAudio(capture.frames), rate);
+    capture.frames.length = 0;
+    await prepareAndConvert(samples, true);
   } catch (error) {
     console.error(error);
     setPhase('idle');
@@ -480,20 +381,16 @@ function selectFile(file) {
 
 async function transcribeFile() {
   if (!state.selectedFile || state.phase !== 'idle') return;
-  if (!state.modelId) {
-    showModels($('transcribeFile'));
-    return;
-  }
   setPhase('preparing', 'در حال خواندن فایل صوتی…');
   let context;
   try {
     const Audio = window.AudioContext || window.webkitAudioContext;
     context = new Audio();
     const decoded = await context.decodeAudioData(await state.selectedFile.arrayBuffer());
-    const mono = resampleLinear(audioToMono(decoded), decoded.sampleRate);
+    const mono = resampleAudio(audioToMono(decoded), decoded.sampleRate);
     await context.close().catch(console.warn);
     context = null;
-    startConversion(splitIntoChunks(mono), false);
+    await prepareAndConvert(mono, false);
   } catch (error) {
     console.error(error);
     setPhase('idle');
@@ -503,70 +400,164 @@ async function transcribeFile() {
   }
 }
 
-async function copyText() {
-  const field = $('transcript');
-  if (!field.value.trim()) return;
+async function prepareAndConvert(samples, replaceText) {
+  if (!state.modelReady) setStatus('در حال آماده‌سازی مدل فارسی…');
+  if (await prepareModel()) {
+    startConversion(samples, replaceText);
+  } else {
+    setPhase('idle');
+    setStatus('مدل فارسی آماده نشد. دوباره تلاش کن.', 'error');
+  }
+}
+
+async function copyValue(value, message) {
+  if (!value.trim()) return;
   try {
-    await navigator.clipboard.writeText(field.value.trim());
-    notify('متن کپی شد.');
+    await navigator.clipboard.writeText(value);
+    notify(message);
   } catch {
-    field.focus();
-    field.select();
-    notify(document.execCommand('copy') ? 'متن کپی شد.' : 'متن انتخاب شد. از فرمان کپی مرورگر استفاده کن.');
+    const temporary = document.createElement('textarea');
+    temporary.value = value;
+    temporary.className = 'clipboard-buffer';
+    document.body.append(temporary);
+    const previous = document.activeElement;
+    temporary.select();
+    const copied = document.execCommand('copy');
+    temporary.remove();
+    previous?.focus();
+    notify(copied ? message : 'مرورگر اجازهٔ کپی نداد.');
   }
 }
 
-async function restoreStartupModel() {
+function readApiConfig() {
   try {
-    const { installed, previouslyMarked } = await reconcileInstalled();
-    state.installed = installed;
-    const device = await detectDevice();
-    state.modelOrder = modelPreference(device);
-    const candidate = chooseStartupModel(installed, localStorage.getItem(modelKey), state.modelOrder);
-    if (candidate) loadModel(candidate);
-    else if (Object.keys(previouslyMarked).length) setStatus('مدل ذخیره‌شده پیدا نشد. برای تبدیل، مدل را دوباره دانلود کن.');
-  } catch (error) {
-    console.warn(error);
-    setStatus('برای تبدیل صدا، یک مدل آماده کن.');
-  } finally {
-    state.starting = false;
-    renderModels();
-    updateControls();
+    const stored = JSON.parse(localStorage.getItem(apiStorageKey));
+    return { baseURL: stored?.baseURL || '', model: stored?.model || '', needsKey: Boolean(stored?.needsKey), apiKey: '' };
+  } catch {
+    return { baseURL: '', model: '', needsKey: false, apiKey: '' };
   }
 }
 
-async function detectDevice() {
-  const mobile = navigator.userAgentData?.mobile || matchMedia('(pointer: coarse) and (max-width: 64rem)').matches;
-  let webgpu = false;
-  if (!mobile && navigator.gpu) {
-    try {
-      webgpu = Boolean(await Promise.race([
-        navigator.gpu.requestAdapter(),
-        new Promise(resolve => setTimeout(() => resolve(null), 700))
-      ]));
-    } catch (error) {
-      console.warn(error);
-    }
+function saveApiSettings(event) {
+  event.preventDefault();
+  const baseURL = $('apiURL').value.trim();
+  const model = $('apiModel').value.trim();
+  const apiKey = $('apiKey').value.trim();
+  try {
+    chatEndpoint(baseURL);
+    if (!model) throw new Error('نام مدل را وارد کن.');
+  } catch (error) {
+    $('apiStatus').textContent = error instanceof TypeError ? 'Base URL معتبر را وارد کن.' : error.message;
+    return;
   }
-  return { mobile, webgpu, memory: navigator.deviceMemory };
+  apiConfig = { baseURL, model, apiKey, needsKey: Boolean(apiKey) };
+  try {
+    localStorage.setItem(apiStorageKey, JSON.stringify({ baseURL, model, needsKey: apiConfig.needsKey }));
+    $('apiStatus').textContent = 'اتصال ذخیره شد.';
+  } catch {
+    $('apiStatus').textContent = 'اتصال برای همین صفحه آماده است.';
+  }
 }
+
+function clearApiSettings() {
+  try { localStorage.removeItem(apiStorageKey); } catch (error) { console.warn(error); }
+  apiConfig = { baseURL: '', model: '', apiKey: '', needsKey: false };
+  $('apiSettings').reset();
+  $('apiStatus').textContent = 'اتصال پاک شد.';
+}
+
+function updateRewriteControls() {
+  const hasText = Boolean($('transcript').value.trim());
+  $('copyPrompt').disabled = !hasText;
+  $('rewriteText').disabled = !hasText || Boolean(rewriteRequest) || state.phase !== 'idle';
+  $('cancelRewrite').hidden = !rewriteRequest;
+  $('applyRewrite').disabled = state.phase !== 'idle';
+}
+
+function discardRewrite() {
+  proposal = null;
+  $('rewritePreview').hidden = true;
+  $('suggestedText').value = '';
+}
+
+async function rewriteText() {
+  if (!apiConfig.baseURL || !apiConfig.model || (apiConfig.needsKey && !apiConfig.apiKey)) {
+    showSettings($('rewriteText'));
+    $('apiStatus').textContent = 'برای ارسال متن، اتصال API را کامل کن.';
+    $('apiURL').focus();
+    return;
+  }
+  const source = $('transcript').value;
+  const tone = $('rewriteTone').value;
+  const status = $('rewriteStatus');
+  const controller = new AbortController();
+  rewriteRequest = controller;
+  discardRewrite();
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 90000);
+  status.textContent = 'در حال ارسال متن و دریافت بازنویسی…';
+  updateRewriteControls();
+  try {
+    const revised = await requestRewrite(apiConfig, source, tone, controller.signal);
+    if ($('transcript').value !== source) {
+      status.textContent = 'متن هنگام بازنویسی تغییر کرد. برای متن تازه دوباره درخواست بده.';
+      return;
+    }
+    proposal = { source, revised };
+    $('suggestedText').value = revised;
+    $('rewritePreview').hidden = false;
+    status.textContent = 'بازنویسی آماده است. پیش از جایگزینی، پیشنهاد را بخوان.';
+  } catch (error) {
+    status.textContent = timedOut ? 'پاسخ سرویس طول کشید. دوباره امتحان کن.'
+      : controller.signal.aborted ? 'درخواست لغو شد.'
+      : error instanceof TypeError ? 'اتصال برقرار نشد. اینترنت، نشانی و پشتیبانی CORS سرویس را بررسی کن.'
+      : error.message;
+  } finally {
+    clearTimeout(timeout);
+    rewriteRequest = null;
+    updateRewriteControls();
+  }
+}
+
+function applyRewrite() {
+  if (!proposal || state.phase !== 'idle') return;
+  const field = $('transcript');
+  if (field.value !== proposal.source) {
+    $('rewriteStatus').textContent = 'متن اصلی تغییر کرده است. برای نسخهٔ تازه دوباره درخواست بده.';
+    discardRewrite();
+    return;
+  }
+  state.previousText = field.value;
+  setText(proposal.revised);
+  discardRewrite();
+  field.focus();
+  $('rewriteStatus').textContent = 'متن بازنویسی‌شده جایگزین شد.';
+}
+
 
 function bootstrap() {
-  for (const button of [$('changeModel'), $('setupModel')]) button.addEventListener('click', () => showModels(button));
+  $('changeModel').addEventListener('click', () => showSettings($('changeModel')));
+  for (const button of [$('setupModel'), $('prepareLocalModel')]) {
+    button.addEventListener('click', prepareModel);
+  }
   dialog.addEventListener('keydown', trapDialogFocus);
   dialog.addEventListener('close', () => {
-    if (state.modelId && !state.loadingId) $('downloadBox').hidden = true;
-    const opener = state.modelOpener;
+    const opener = state.settingsOpener;
     const focused = document.activeElement;
-    if (focused !== document.body && focused !== opener && !dialog.contains(focused)) return;
-    (opener && !opener.hidden && !opener.disabled ? opener : $('changeModel')).focus();
+    if (focused === document.body || dialog.contains(focused)) opener?.focus();
   });
-  dialog.addEventListener('click', event => {
-    const button = event.target.closest('button');
-    if (button?.dataset.model) loadModel(button.dataset.model);
-    if (button?.dataset.delete) deleteModels([button.dataset.delete]);
+  $('apiSettings').addEventListener('submit', saveApiSettings);
+  $('clearApi').addEventListener('click', clearApiSettings);
+  $('copyPrompt').addEventListener('click', () =>
+    copyValue(buildPrompt($('transcript').value, $('rewriteTone').value), 'پرامپت کپی شد.'));
+  $('rewriteText').addEventListener('click', rewriteText);
+  $('cancelRewrite').addEventListener('click', () => rewriteRequest?.abort());
+  $('applyRewrite').addEventListener('click', applyRewrite);
+  $('discardRewrite').addEventListener('click', () => {
+    discardRewrite();
+    $('rewriteStatus').textContent = 'پیشنهاد کنار گذاشته شد.';
+    $('rewriteText').focus();
   });
-  $('removeAllModels').addEventListener('click', () => deleteModels(MODELS.map(model => model.id)));
   for (const tab of tabs) {
     tab.addEventListener('click', () => setMode(tab));
     tab.addEventListener('keydown', handleTabKey);
@@ -600,7 +591,7 @@ function bootstrap() {
     selectFile(event.dataTransfer.files[0]);
   });
   $('transcribeFile').addEventListener('click', transcribeFile);
-  $('copyButton').addEventListener('click', copyText);
+  $('copyButton').addEventListener('click', () => copyValue($('transcript').value.trim(), 'متن کپی شد.'));
   $('clearText').addEventListener('click', () => {
     state.previousText = $('transcript').value;
     setText('');
@@ -619,7 +610,19 @@ function bootstrap() {
     updateWordCount();
   });
   updateControls();
-  restoreStartupModel();
+  offlineReady?.then(async () => {
+    try {
+      if (await caches.match(new URL('./models/tinyasr/en-fa.tzf.gz', import.meta.url))) prepareModel();
+    } catch (error) {
+      console.warn(error);
+    }
+  });
+  try {
+    localStorage.removeItem('avanevis-last-model');
+    localStorage.removeItem('avanevis-installed-models-v0.1');
+  } catch (error) {
+    console.warn(error);
+  }
 }
 
 bootstrap();

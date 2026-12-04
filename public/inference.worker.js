@@ -1,94 +1,100 @@
-import { getModel } from './model-registry.js';
-import { inspectTranscript, shouldProcessAudio, audioMetrics } from './transcription-quality.js';
+// ABI: dkaraush/tinyasr at 58acbfdfd73e31523f4d9ec80b9aae3c0e582f49.
+const assets = new URL('./models/tinyasr/', import.meta.url);
+const decoder = new TextDecoder();
+let wasm;
+let model;
+let loading;
 
-let transcriber = null;
-let currentId = null;
-let isBusy = false;
-let lastDevice = null;
-const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+function emit(type, fields = {}) {
+  self.postMessage({ type, ...fields });
+}
 
-function notify(type, extra = {}) { self.postMessage({ type, ...extra }); }
-function stringifyError(e) { return e?.message || String(e); }
+async function fetchAsset(name, { compressed = false, progress = false } = {}) {
+  const response = await fetch(new URL(name, assets));
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+  if (!compressed) return response.arrayBuffer();
+  const total = Number(response.headers.get('content-length'));
+  let received = 0;
+  const stream = progress ? response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.length;
+      emit('download', { received, total });
+      controller.enqueue(chunk);
+    }
+  })) : response.body;
+  return new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+function readString(pointer) {
+  const memory = new Uint8Array(wasm.memory.buffer);
+  const end = memory.indexOf(0, pointer);
+  if (!pointer || end < 0) throw new Error('Invalid TinyASR response');
+  return decoder.decode(memory.subarray(pointer, end));
+}
+
+function withBytes(bytes, use) {
+  const pointer = wasm.tinyasr_alloc(bytes.byteLength);
+  try {
+    new Uint8Array(wasm.memory.buffer, pointer, bytes.byteLength).set(bytes);
+    return use(pointer, bytes.byteLength);
+  } finally {
+    wasm.tinyasr_dealloc(pointer, bytes.byteLength);
+  }
+}
+
+async function load() {
+  const [binary, weights, vad] = await Promise.all([
+    fetchAsset('tinyasr.wasm'),
+    fetchAsset('en-fa.tzf.gz', { compressed: true, progress: true }),
+    fetchAsset('silero_vad.onnx.gz', { compressed: true })
+  ]);
+  emit('initializing');
+  const { instance } = await WebAssembly.instantiate(binary, { env: { now: () => performance.now() / 1000 } });
+  wasm = instance.exports;
+  const errorSize = 256;
+  const errorPointer = wasm.tinyasr_alloc(errorSize);
+  try {
+    model = withBytes(new Uint8Array(weights), (weightsPointer, weightsLength) =>
+      withBytes(new Uint8Array(vad), (vadPointer, vadLength) =>
+        wasm.tinyasr_load(weightsPointer, weightsLength, vadPointer, vadLength, errorPointer, errorSize)));
+    if (!model) throw new Error(readString(errorPointer));
+  } finally {
+    wasm.tinyasr_dealloc(errorPointer, errorSize);
+  }
+}
+
+function transcribe(audio, id) {
+  // The upstream file API runs VAD and full-context decoding on a finished recording.
+  const language = new TextEncoder().encode('fa\0');
+  const file = withBytes(new Uint8Array(audio), pointer =>
+    withBytes(language, languagePointer => wasm.tinyasr_file_new(model, pointer, audio.byteLength / 4, languagePointer, 0)));
+  if (!file) throw new Error('TinyASR could not open audio');
+  let text = '';
+  try {
+    for (let result; (result = wasm.tinyasr_file_next(file));) {
+      for (const word of JSON.parse(readString(result))) {
+        if (text && !word.join) text += ' ';
+        text += word.text;
+      }
+      emit('progress', { id, fraction: wasm.tinyasr_file_progress(file) });
+    }
+    return text;
+  } finally {
+    wasm.tinyasr_file_free(file);
+  }
+}
 
 self.onmessage = async ({ data }) => {
-  if (data.type === 'load') {
-    const config = getModel(data.modelId);
-    if (!config) { notify('error', { message: 'مدل انتخاب‌شده معتبر نیست.' }); return; }
-    if (isBusy) { notify('error', { message: 'عملیات دیگری در حال انجام است.' }); return; }
-    isBusy = true;
-    try {
-      notify('status', { phase: 'module', text: 'در حال آماده‌سازی موتور هوش مصنوعی…' });
-      const { pipeline, env } = await import(TRANSFORMERS_URL);
-      env.allowRemoteModels = true;
-      env.useBrowserCache = true;
-      env.useCustomCache = false;
-      // Dispose previous model to avoid holding multiple large Whisper models in memory.
-      if (transcriber && currentId !== config.id) {
-        await transcriber.dispose?.(); transcriber = null; currentId = null;
-      }
-      if (!transcriber) {
-        notify('status', { phase: 'download', text: 'در حال دانلود و بارگذاری مدل…' });
-        // INT8 Whisper exports are the CPU/WASM path; FP16 uses WebGPU when supported.
-        let device = (config.id === 'turbo-q8' || config.id === 'persian-base') ? 'wasm' : (data.preferredDevice === 'webgpu' && !!self.navigator?.gpu ? 'webgpu' : 'wasm');
-        lastDevice = device;
-        notify('device', { device });
-        transcriber = await pipeline('automatic-speech-recognition', config.model, {
-          device,
-          dtype: config.dtype,
-          progress_callback: (progress) => {
-            notify('progress', {
-              file: progress.file || '',
-              status: progress.status || '',
-              progress: Number.isFinite(progress.progress) ? progress.progress : null,
-              loaded: progress.loaded || 0,
-              total: progress.total || 0
-            });
-          }
-        });
-        currentId = config.id;
-      }
-      notify('ready', { modelId: currentId, device: lastDevice });
-    } catch (e) {
-      if (transcriber && currentId !== config.id) { try { await transcriber.dispose?.(); } catch {} transcriber = null; currentId = null; }
-      notify('error', { message: `بارگذاری مدل انجام نشد: ${stringifyError(e)}` });
-    } finally { isBusy = false; }
-    return;
-  }
-  if (data.type === 'transcribe') {
-    if (!transcriber) { notify('job-error', { id: data.id, message: 'ابتدا مدل را آماده کنید.' }); return; }
-    if (isBusy) { notify('job-error', { id: data.id, message: 'موتور در حال پردازش بخش دیگری است.' }); return; }
-    isBusy = true;
-    try {
-      const audio = new Float32Array(data.audio);
-      const soundCheck = shouldProcessAudio(audio);
-      if (!soundCheck.ok) {
-        notify('result', { id: data.id, text: '', skipped: soundCheck.reason });
-        return;
-      }
-      // Whisper is a multilingual generator. Force Persian rather than auto-detection.
-      // A short, independent segment must not continue decoding the previous segment.
-      const options = {
-        language: 'persian',
-        task: 'transcribe',
-        return_timestamps: false,
-        chunk_length_s: 30,
-        stride_length_s: 5,
-        condition_on_prev_tokens: false,
-        max_new_tokens: 224,
-        repetition_penalty: 1.12,
-        no_repeat_ngram_size: 4,
-      };
-      const result = await transcriber(audio, options);
-      const inspection = inspectTranscript(result?.text);
-      if (!inspection.ok) {
-        notify('job-error', { id: data.id,
-          message: 'مدل خروجی غیرمعتبر تولید کرد (' + inspection.reason + '). صدای واضح‌تر یا مدل دقیق‌تر را امتحان کنید.',
-          diagnostics: { ...audioMetrics(audio), reason: inspection.reason } });
-        return;
-      }
-      notify('result', { id: data.id, text: inspection.text, skipped: inspection.reason === 'empty' });
-    } catch (e) {
-      notify('job-error', { id: data.id, message: stringifyError(e) });
-    } finally { isBusy = false; }
+  try {
+    if (data.type === 'load') {
+      loading ||= load();
+      await loading;
+      emit('ready');
+    } else if (data.type === 'transcribe' && model) {
+      emit('result', { id: data.id, text: transcribe(data.audio, data.id) });
+    }
+  } catch (error) {
+    if (data.type === 'load') loading = null;
+    emit(data.type === 'load' ? 'error' : 'job-error', { id: data.id, message: error.message });
   }
 };

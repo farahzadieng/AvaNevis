@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#F2F1EA" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#241b19" media="(prefers-color-scheme: dark)">
   <meta name="description" content="تبدیل گفتار فارسی به متن در مرورگر، بدون ارسال فایل صوتی">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" sizes="32x32" href="/icon-32.png">
-  <link rel="apple-touch-icon" href="/icon-180.png">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" sizes="32x32" href="./icon-32.png">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
   <title>آوانویس — تبدیل گفتار فارسی به متن</title>
 </head>
 <body>
@@ -34,7 +34,7 @@
         <span>آوانویس</span>
       </div>
       <button id="changeModel" class="button" type="button" aria-haspopup="dialog">
-        <svg class="icon"><use href="#i-sliders"/></svg> مدیریت مدل‌ها
+        <svg class="icon"><use href="#i-sliders"/></svg> تنظیمات
       </button>
     </header>
 
@@ -101,7 +101,7 @@
           <div id="modelIndicator" class="model-status">
             <svg class="icon"><use href="#i-chip"/></svg>
             <span id="modelIndicatorText">مدل آماده نیست</span>
-            <button id="setupModel" class="button compact" type="button" aria-haspopup="dialog">آماده‌سازی مدل</button>
+            <button id="setupModel" class="button compact" type="button">آماده‌سازی مدل</button>
           </div>
         </section>
 
@@ -112,6 +112,30 @@
           </div>
           <textarea id="transcript" class="glass" lang="fa" dir="rtl" spellcheck="false" placeholder="متن پس از تبدیل اینجا ظاهر می‌شود." aria-labelledby="outputTitle" aria-describedby="processingState"></textarea>
           <p id="processingState" class="result-status hint" role="status">آماده برای شروع</p>
+          <section class="rewrite-panel glass" aria-labelledby="rewriteTitle">
+            <h3 id="rewriteTitle">بازنویسی متن</h3>
+            <div class="rewrite-actions">
+              <label for="rewriteTone">لحن</label>
+              <select id="rewriteTone" class="button">
+                <option value="faithful">حفظ لحن اصلی</option>
+                <option value="formal">رسمی</option>
+                <option value="natural">روان و معیار</option>
+                <option value="conversational">محاوره‌ای</option>
+              </select>
+              <button id="copyPrompt" class="button" type="button" disabled>کپی پرامپت</button>
+              <button id="rewriteText" class="button primary" type="button" disabled>بازنویسی با AI</button>
+              <button id="cancelRewrite" class="button" type="button" hidden>لغو درخواست</button>
+            </div>
+            <p id="rewriteStatus" class="hint" role="status">برای بازنویسی با API، فقط با انتخاب خودت متن به سرویس فرستاده می‌شود.</p>
+            <div id="rewritePreview" hidden>
+              <label for="suggestedText">متن پیشنهادی</label>
+              <textarea id="suggestedText" class="glass" rows="5" readonly></textarea>
+              <div class="rewrite-actions">
+                <button id="applyRewrite" class="button primary" type="button">جایگزین کردن متن</button>
+                <button id="discardRewrite" class="button" type="button">رد پیشنهاد</button>
+              </div>
+            </div>
+          </section>
           <div class="output-footer">
             <span id="wordCount" class="hint">۰ واژه</span>
             <div class="result-actions">
@@ -125,39 +149,47 @@
     </main>
 
     <footer class="footer">
-      <span>آوانویس <span aria-hidden="true">·</span> نسخهٔ <bdi>۲.۰.۰</bdi></span>
-      <span>صدا و متن به سرور ارسال نمی‌شوند.</span>
+      <span>آوانویس <span aria-hidden="true">·</span> نسخهٔ <bdi>۲.۱.۰</bdi></span>
+      <span>تبدیل روی دستگاه انجام می‌شود.</span>
     </footer>
   </div>
 
-  <dialog id="modelOverlay" class="model-dialog glass" aria-labelledby="modalTitle">
+  <dialog id="settingsDialog" class="model-dialog glass" aria-labelledby="modalTitle">
     <div class="dialog-header">
       <div>
-        <h2 id="modalTitle" tabindex="-1" autofocus>مدل‌های گفتار</h2>
-        <p class="hint">فایل مدل از <bdi>Hugging Face</bdi> در حافظهٔ مرورگر دانلود می‌شود.</p>
+        <h2 id="modalTitle" tabindex="-1" autofocus>تنظیمات</h2>
+        <p class="hint">تبدیل گفتار محلی و اتصال اختیاری برای بازنویسی متن</p>
       </div>
       <form method="dialog">
-        <button class="button icon-button" type="submit" aria-label="بستن مدیریت مدل‌ها"><svg class="icon"><use href="#i-close"/></svg></button>
+        <button class="button icon-button" type="submit" aria-label="بستن تنظیمات"><svg class="icon"><use href="#i-close"/></svg></button>
       </form>
     </div>
-    <div id="downloadBox" class="download-box glass" hidden>
-      <p id="downloadMessage" role="status"></p>
-      <div id="downloadProgress" class="download-progress" hidden>
-        <progress id="downloadBar" max="100" aria-label="پیشرفت دانلود فایل فعلی"></progress>
-        <span id="downloadPercent" class="hint"></span>
+    <section class="settings-section glass" aria-labelledby="localTitle">
+      <h3 id="localTitle">مدل فارسی TinyASR</h3>
+      <p class="hint">بارگیری اولیه حدود ۳۲ مگابایت است. بعد از آن از حافظهٔ مرورگر قابل استفاده است.</p>
+      <p id="modelSettingsStatus" class="hint" role="status">مدل هنوز آماده نیست.</p>
+      <progress id="downloadBar" max="100" aria-label="پیشرفت دریافت مدل" hidden></progress>
+      <button id="prepareLocalModel" class="button" type="button">آماده‌سازی مدل</button>
+      <p class="hint"><a href="./models/tinyasr/LICENSE.txt">مجوز TinyASR</a> · <a href="./models/tinyasr/tinyasr-source.tar.gz" download>دریافت سورس موتور</a></p>
+    </section>
+    <form id="apiSettings" class="settings-section glass">
+      <h3>اتصال API برای بازنویسی</h3>
+      <p class="hint" id="apiHint">سرویس سازگار با Chat Completions باید درخواست مرورگر را از طریق CORS بپذیرد. کلید تا زمان باز بودن همین صفحه در حافظه می‌ماند.</p>
+      <label for="apiURL">آدرس پایه <bdi>(Base URL)</bdi></label>
+      <input id="apiURL" class="glass" type="url" dir="ltr" placeholder="https://provider.example/v1" aria-describedby="apiHint">
+      <label for="apiKey">کلید API</label>
+      <input id="apiKey" class="glass" type="password" dir="ltr" autocomplete="off" spellcheck="false">
+      <label for="apiModel">نام مدل</label>
+      <input id="apiModel" class="glass" type="text" dir="ltr" autocomplete="off" spellcheck="false">
+      <div class="rewrite-actions">
+        <button class="button primary" type="submit">ذخیرهٔ اتصال</button>
+        <button id="clearApi" class="button" type="button">حذف اتصال</button>
       </div>
-      <bdi id="downloadFile" class="hint"></bdi>
-    </div>
-    <div id="recommendedModel"></div>
-    <details id="otherModels">
-      <summary>مدل‌های دیگر</summary>
-      <div class="model-grid" id="modelGrid"></div>
-    </details>
-    <div class="settings-foot" id="settingsFoot" hidden>
-      <button id="removeAllModels" type="button" class="button quiet danger">پاک کردن همهٔ مدل‌های دانلودشده</button>
-    </div>
+      <p id="apiStatus" class="hint" role="status"></p>
+    </form>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script type="module" src="/main.js"></script>
+  <script type="module" src="./main.js"></script>
+  <script type="module" src="./glass.js"></script>
 </body>
 </html>

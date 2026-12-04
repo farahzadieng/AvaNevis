@@ -9,7 +9,7 @@
 
 ### What the app is
 
-A **client-side, in-browser audio-to-text transcription app**. All processing happens **on-device** — audio never leaves the user's machine. There is **no backend and no server-side transcription**.
+A **client-side, in-browser audio-to-text transcription app**. Speech recognition happens **on-device** and audio stays on the user's machine. The optional rewrite sends only transcript text to the user-configured API after the user requests it.
 
 ### Core goals
 
@@ -17,7 +17,7 @@ A **client-side, in-browser audio-to-text transcription app**. All processing ha
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Offline-first**          | The app must work without an internet connection after initial load. Never introduce a dependency that requires a server call for core transcription.                                  |
 | **On-device processing**   | Run transcription models in the browser (e.g., WebAssembly/WebGPU). Do not send audio to any API.                                                                                      |
-| **Device-adaptive models** | Desktop devices → **heavy/large models** (higher accuracy). Mobile devices → **light/small models** (faster, lower memory). Detect device capability and select the model accordingly. |
+| **Persian TinyASR** | Bundle the pinned TinyASR `en-fa` model for all devices and set decoding to Persian. Keep language identification outside the app. |
 | **Two input modes**        | (1) **Upload audio files** (e.g., mp3, wav, m4a). (2) **Record voice** via the microphone and transcribe the recording.                                                                |
 
 ### Explicit non-goals
@@ -69,6 +69,6 @@ Apply these to **every UI element you create or modify**.
 ### General expectations for the agent
 
 - Keep all transcription logic **client-side only**.
-- Do not add network calls for audio processing.
+- Do not add network calls for audio processing. Send text for rewriting only on explicit user action.
 - When adding a feature, confirm it does not break offline functionality.
 - Follow the design rules above for any UI you touch.

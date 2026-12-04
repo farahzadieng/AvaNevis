@@ -9,8 +9,8 @@ export function mergeAudio(parts) {
 }
 
 // Band-limited windowed-sinc downsampling avoids folding high-frequency noise
-// into the 16 kHz Whisper input. Retain the historical export name for callers.
-export function resampleLinear(data, originalRate, targetRate = TARGET_RATE) {
+// into the 16 kHz speech recognition input.
+export function resampleAudio(data, originalRate, targetRate = TARGET_RATE) {
   if (!Number.isFinite(originalRate) || originalRate <= 0 || !Number.isFinite(targetRate) || targetRate <= 0)
     throw new Error('Sample rate نامعتبر است.');
   if (originalRate === targetRate) return new Float32Array(data);
@@ -54,27 +54,7 @@ export function audioToMono(buffer) {
   return mono;
 }
 
-export function hasVoice(audio, threshold = 0.007) {
-  if (!audio.length) return false;
-  let sum = 0;
-  for (let i = 0; i < audio.length; i += 4) sum += audio[i] * audio[i];
-  return Math.sqrt(sum / Math.ceil(audio.length / 4)) >= threshold;
-}
-
-export function splitIntoChunks(samples, seconds = 25, sampleRate = TARGET_RATE) {
-  const length = Math.round(seconds * sampleRate);
-  const out = [];
-  for (let i = 0; i < samples.length; i += length) out.push(samples.slice(i, i + length));
-  return out;
-}
-
 export function formatTime(seconds) {
   const s = Math.max(0, Math.floor(seconds));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-}
-
-// Record first, transcribe later. No audio is dropped while speech is captured.
-export function recordingToChunks(frames, sampleRate, chunkSeconds = 25) {
-  const audio = resampleLinear(mergeAudio(frames), sampleRate);
-  return splitIntoChunks(audio, chunkSeconds);
 }
