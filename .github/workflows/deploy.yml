@@ -1,0 +1,127 @@
+# Copy to .github/workflows/deploy.yml in a Node project that builds a public static site.
+# Set the repository variable ARVAN_SITE_URL to the HTTPS website URL.
+# Set the repository secrets ARVAN_ENDPOINT, ARVAN_BUCKET, ARVAN_ACCESS_KEY,
+# and ARVAN_SECRET_KEY. ARVAN_ENDPOINT is the HTTPS S3 API endpoint.
+# Files uploaded from dist/ receive public-read. Include only published site files.
+name: Deploy to ArvanCloud
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arvan-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build project
+        run: npm run build
+
+      - name: Verify build
+        run: test -s dist/index.html
+
+      - name: Deploy to ArvanCloud
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ARVAN_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ARVAN_SECRET_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ARVAN_ENDPOINT: ${{ secrets.ARVAN_ENDPOINT }}
+          ARVAN_BUCKET: ${{ secrets.ARVAN_BUCKET }}
+          ARVAN_SITE_URL: ${{ vars.ARVAN_SITE_URL }}
+
+        run: |
+          set -euo pipefail
+
+          : "${AWS_ACCESS_KEY_ID:?Missing ARVAN_ACCESS_KEY}"
+          : "${AWS_SECRET_ACCESS_KEY:?Missing ARVAN_SECRET_KEY}"
+          : "${ARVAN_BUCKET:?Missing ARVAN_BUCKET}"
+          : "${ARVAN_ENDPOINT:?Missing ARVAN_ENDPOINT}"
+          : "${ARVAN_SITE_URL:?Missing ARVAN_SITE_URL repository variable}"
+
+          if [[ "$ARVAN_ENDPOINT" != https://* || "$ARVAN_SITE_URL" != https://* ]]; then
+            echo "ARVAN_ENDPOINT and ARVAN_SITE_URL must use HTTPS." >&2
+            exit 1
+          fi
+
+          aws --version
+
+          aws configure set default.s3.addressing_style path
+
+          # Upload existing objects again so this also repairs their ACLs.
+          aws s3 cp ./dist/ "s3://${ARVAN_BUCKET}/" \
+            --recursive \
+            --acl public-read \
+            --exclude "index.html" \
+            --exclude "_headers" \
+            --exclude "sw.js" \
+            --endpoint-url "$ARVAN_ENDPOINT"
+
+          downloaded="$(mktemp)"
+          trap 'rm -f "$downloaded"' EXIT
+
+          check_public_file() {
+            local key="$1"
+            local url_key content_type
+            url_key="$(node -p 'process.argv[1].split("/").map(encodeURIComponent).join("/")' -- "$key")"
+            content_type="$(curl --fail --silent --show-error --compressed \
+              --max-time 15 --retry 3 --retry-all-errors \
+              --output "$downloaded" --write-out '%{content_type}' \
+              "${ARVAN_SITE_URL%/}/${url_key}")"
+            cmp "dist/${key}" "$downloaded"
+            case "$key:$content_type" in
+              *.js:application/javascript*|*.js:text/javascript*|*.css:text/css*) ;;
+              *.js:*|*.css:*)
+                echo "Unexpected Content-Type for ${key}: ${content_type}" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          while IFS= read -r -d '' file; do
+            check_public_file "${file#dist/}"
+          done < <(find dist -type f ! -path 'dist/index.html' ! -path 'dist/sw.js' ! -path 'dist/_headers' -print0)
+
+          aws s3 cp ./dist/index.html "s3://${ARVAN_BUCKET}/index.html" \
+            --acl public-read \
+            --content-type "text/html" \
+            --cache-control "no-cache, max-age=0, must-revalidate" \
+            --endpoint-url "$ARVAN_ENDPOINT"
+          check_public_file index.html
+
+          if [[ -f dist/sw.js ]]; then
+            aws s3 cp ./dist/sw.js "s3://${ARVAN_BUCKET}/sw.js" \
+              --acl public-read \
+              --content-type "application/javascript" \
+              --cache-control "no-cache, max-age=0, must-revalidate" \
+              --endpoint-url "$ARVAN_ENDPOINT"
+
+            check_public_file sw.js
+          fi
