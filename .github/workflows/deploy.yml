@@ -91,18 +91,58 @@ jobs:
             --exclude "service-worker.js" \
             --endpoint-url "$ARVAN_ENDPOINT"
 
-          downloaded="$(mktemp)"
-          trap 'rm -f "$downloaded"' EXIT
+          verification_dir="$(mktemp -d)"
+          trap 'rm -rf "$verification_dir"' EXIT
+          downloaded="$verification_dir/public"
+          origin_copy="$verification_dir/origin"
+          revision="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
+
+          check_png_from_cdn() {
+            local key="$1"
+            aws s3 cp "s3://${ARVAN_BUCKET}/${key}" "$origin_copy" \
+              --only-show-errors --endpoint-url "$ARVAN_ENDPOINT"
+            if ! cmp -s "$SITE_DIR/${key}" "$origin_copy"; then
+              echo "Stored object differs from the repository file: ${key}" >&2
+              return 1
+            fi
+
+            # A CDN can re-encode a PNG while retaining its format and dimensions.
+            if ! node --input-type=commonjs - "$origin_copy" "$downloaded" <<'NODE'
+          const { readFileSync } = require('node:fs');
+          const signature = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+          const [origin, published] = process.argv.slice(2).map(file => readFileSync(file));
+          const png = published.length >= 33 && published.subarray(0, 16).equals(signature);
+          const sameSize = png && published.subarray(16, 24).equals(origin.subarray(16, 24));
+          process.exitCode = sameSize ? 0 : 1;
+          NODE
+            then
+              echo "Public image is not a PNG with the expected dimensions: ${key}" >&2
+              return 1
+            fi
+
+            echo "::warning::${key} has different public PNG bytes. The stored object matches exactly and the public PNG has the expected dimensions."
+          }
 
           check_public_file() {
             local key="$1"
             local url_key content_type
+            local accept='*/*'
+            if [[ "$key" == *.png ]]; then accept='image/png'; fi
             url_key="$(node -p 'process.argv[1].split("/").map(encodeURIComponent).join("/")' -- "$key")"
             content_type="$(curl --fail --silent --show-error --compressed \
+              --header 'Cache-Control: no-cache' --header "Accept: $accept" \
               --max-time 15 --retry 3 --retry-all-errors \
               --output "$downloaded" --write-out '%{content_type}' \
-              "${ARVAN_SITE_URL%/}/${url_key}")"
-            cmp "$SITE_DIR/${key}" "$downloaded"
+              "${ARVAN_SITE_URL%/}/${url_key}?deploy=${revision}")"
+            if ! cmp -s "$SITE_DIR/${key}" "$downloaded"; then
+              if [[ "$key" == *.png && "$content_type" == image/png* ]]; then
+                check_png_from_cdn "$key"
+              else
+                echo "Public response differs from the repository file: ${key} (${content_type})" >&2
+                return 1
+              fi
+            fi
+
             case "$key:$content_type" in
               *.js:application/javascript*|*.js:text/javascript*|*.css:text/css*) ;;
               *.js:*|*.css:*)

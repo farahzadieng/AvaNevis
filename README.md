@@ -1,6 +1,6 @@
 # Avanevis (آوانویس)
 
-Avanevis 2.1.1 transcribes Persian speech on-device. Record audio and stop, or choose an MP3, WAV or M4A file. You can edit and copy the transcript in the browser.
+Avanevis 2.1.2 transcribes Persian speech on-device. Record audio and stop, or choose an MP3, WAV or M4A file. You can edit and copy the transcript in the browser.
 
 ## Local transcription
 
